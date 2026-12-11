@@ -1,16 +1,19 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { digits } from "@/components/modals/frame";
-import { fmt, signed } from "@/lib/calc";
+import { fmt, roundMoney, signed } from "@/lib/calc";
 import { api } from "@/services/api";
 import { useRider } from "@/hooks/use-rider";
+
+const validMoney = (v: string) => /^\d+(\.\d{1,2})?$/.test(v.trim());
 
 export default function RiderClosingPage() {
   const r = useRider();
   const [cash, setCash] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
   if (!r) return null;
   const { expected, collected, pending, tp, closing } = r;
 
@@ -38,14 +41,26 @@ export default function RiderClosingPage() {
       </>
     );
 
-  const diff = cash === "" ? null : +cash - collected;
+  const parsedCash = validMoney(cash) ? roundMoney(+cash.trim()) : null;
+  const diff = parsedCash === null ? null : roundMoney(parsedCash - collected);
   const submit = async () => {
-    const res = await api.closings.submit({ cash, note, expected, collected, pending, count: tp.length });
-    if (!res.ok) return setErr(res.error);
-    setCash("");
-    setNote("");
-    setErr("");
-    toast("Daily closing submitted");
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await api.closings.submit({ cash, note, expected, collected, pending, count: tp.length });
+      if (!res.ok) {
+        setErr(res.error);
+        return;
+      }
+      setCash("");
+      setNote("");
+      setErr("");
+      toast("Daily closing submitted");
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -63,10 +78,10 @@ export default function RiderClosingPage() {
         <div className="flex h-14 items-center gap-2 rounded-[10px] border border-line-input bg-white px-3.5 focus-within:border-brand focus-within:shadow-[0_0_0_3px_rgba(124,92,250,.15)]">
           <span className="text-[15px] font-semibold text-muted-ink">Rs.</span>
           <input
-            inputMode="numeric"
+            inputMode="decimal"
             value={cash}
             onChange={(e) => {
-              setCash(digits(e.target.value));
+              setCash(e.target.value);
               setErr("");
             }}
             placeholder="0"
@@ -95,7 +110,11 @@ export default function RiderClosingPage() {
           {err}
         </div>
       )}
-      <button onClick={submit} className="h-14 rounded-xl border-0 bg-brand text-base font-bold text-white hover:bg-brand-hover">
+      <button
+        disabled={submitting}
+        onClick={submit}
+        className="h-14 rounded-xl border-0 bg-brand text-base font-bold text-white hover:bg-brand-hover disabled:pointer-events-none disabled:opacity-50"
+      >
         Submit closing
       </button>
     </>

@@ -11,8 +11,8 @@ export default function RiderCustomerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const r = useRider();
   if (!r) return null;
-  const c = r.D.cmap[id];
-  if (!c) return <div className="p-5 text-center text-sm text-muted-ink">Customer not found.</div>;
+  const c = r.mine.find((x) => x.id === id);
+  if (!c) return <div className="p-5 text-center text-sm text-muted-ink">Customer not found or not assigned to your account.</div>;
   const pays = r.D.pays.filter((p) => p.customerId === c.id).slice(-5).reverse();
   const stat = (label: string, value: string, color = "#18181B") => (
     <div className="card flex flex-col gap-0.5 px-2.5 py-3">

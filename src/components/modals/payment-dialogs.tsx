@@ -1,11 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { fd, fmt } from "@/lib/calc";
 import type { LastTx } from "@/lib/types";
 import { api } from "@/services/api";
 import { useAppStore } from "@/store/app-store";
-import { Field, FormActions, FormError, ModalFrame, TextInput, digits } from "./frame";
+import { Field, FormActions, FormError, ModalFrame, TextInput } from "./frame";
 
 export function CorrectPaymentDialog({ payId, onClose }: { payId: string; onClose: () => void }) {
   const data = useAppStore((s) => s.data);
@@ -14,14 +14,27 @@ export function CorrectPaymentDialog({ payId, onClose }: { payId: string; onClos
   const [amount, setAmount] = useState(p ? String(p.amount) : "");
   const [reason, setReason] = useState("");
   const [err, setErr] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
   if (!p) return null;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.payments.correct(payId, amount, reason);
-    if (!res.ok) return setErr(res.error);
-    onClose();
-    toast("Correction saved to audit log");
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await api.payments.correct(payId, amount, reason);
+      if (!res.ok) {
+        setErr(res.error);
+        return;
+      }
+      onClose();
+      toast("Correction saved to audit log");
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -39,7 +52,7 @@ export function CorrectPaymentDialog({ payId, onClose }: { payId: string; onClos
           <span className="font-semibold text-ink">{fmt(p.amount)}</span>
         </div>
         <Field label="Corrected amount (Rs.)">
-          <TextInput inputMode="numeric" value={amount} onChange={(e) => setAmount(digits(e.target.value))} />
+          <TextInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         </Field>
         <Field label="Reason">
           <textarea
@@ -50,7 +63,7 @@ export function CorrectPaymentDialog({ payId, onClose }: { payId: string; onClos
           />
         </Field>
         <FormError error={err} />
-        <FormActions onCancel={onClose} submitLabel="Save correction" />
+        <FormActions onCancel={onClose} submitLabel="Save correction" disabled={submitting} />
       </form>
     </ModalFrame>
   );

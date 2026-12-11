@@ -55,13 +55,33 @@ export function FormError({ error }: { error: string }) {
   );
 }
 
-export function FormActions({ onCancel, submitLabel, onSubmit }: { onCancel: () => void; submitLabel: string; onSubmit?: () => void }) {
+export function FormActions({
+  onCancel,
+  submitLabel,
+  onSubmit,
+  disabled,
+}: {
+  onCancel: () => void;
+  submitLabel: string;
+  onSubmit?: () => void;
+  disabled?: boolean;
+}) {
   return (
     <div className="flex justify-end gap-2">
-      <button type="button" onClick={onCancel} className="h-10 rounded-lg border border-line-input bg-white px-4 text-sm font-medium text-ink hover:bg-hover">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onCancel}
+        className="h-10 rounded-lg border border-line-input bg-white px-4 text-sm font-medium text-ink hover:bg-hover disabled:pointer-events-none disabled:opacity-50"
+      >
         Cancel
       </button>
-      <button type={onSubmit ? "button" : "submit"} onClick={onSubmit} className="h-10 rounded-lg border-0 bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover">
+      <button
+        type={onSubmit ? "button" : "submit"}
+        disabled={disabled}
+        onClick={onSubmit}
+        className="h-10 rounded-lg border-0 bg-brand px-4 text-sm font-semibold text-white hover:bg-brand-hover disabled:pointer-events-none disabled:opacity-50"
+      >
         {submitLabel}
       </button>
     </div>

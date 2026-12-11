@@ -1,12 +1,15 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { TODAY, addD, fd, fmt, sched } from "@/lib/calc";
 import type { Freq } from "@/lib/types";
 import { api } from "@/services/api";
 import { type ItemForm, useAppStore } from "@/store/app-store";
-import { Field, FormActions, FormError, ModalFrame, SelectInput, TextInput, digits } from "./frame";
+import { Field, FormActions, FormError, ModalFrame, SelectInput, TextInput } from "./frame";
+
+const validMoney = (v: string) => /^\d+(\.\d{1,2})?$/.test(v.trim());
+const validWhole = (v: string) => /^\d+$/.test(v.trim());
 
 export function ItemDialog({ customerId = "", code = "", lockCustomer, onClose }: { customerId?: string; code?: string; lockCustomer?: boolean; onClose: () => void }) {
   const router = useRouter();
@@ -26,6 +29,8 @@ export function ItemDialog({ customerId = "", code = "", lockCustomer, onClose }
     };
   });
   const [err, setErr] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
 
   // Field changes cascade exactly like the prototype's setF()
   const set = (k: keyof ItemForm, v: string) =>
@@ -40,24 +45,38 @@ export function ItemDialog({ customerId = "", code = "", lockCustomer, onClose }
         if (c) n.riderId = c.riderId;
       }
       if (k === "price" || k === "freq" || k === "period") {
-        const cnt = n.freq === "weekly" ? +n.period * 4 : +n.period;
-        if (+n.price > 0 && cnt > 0) n.amount = String(Math.ceil(+n.price / cnt / 10) * 10);
+        const pVal = validMoney(n.price) ? +n.price : 0;
+        const perVal = validWhole(n.period) ? +n.period : 0;
+        const cnt = n.freq === "weekly" ? perVal * 4 : perVal;
+        if (pVal > 0 && cnt > 0) n.amount = String(Math.ceil(pVal / cnt / 10) * 10);
       }
       return n;
     });
 
-  const price = +f.price;
-  const amount = +f.amount;
-  const ok = price > 0 && amount > 0 && amount <= price && !!f.start;
+  const price = validMoney(f.price) ? +f.price : 0;
+  const amount = validMoney(f.amount) ? +f.amount : 0;
+  const periodOk = validWhole(f.period) && +f.period > 0;
+  const ok = price > 0 && amount > 0 && amount <= price && periodOk && !!f.start;
   const ds = ok ? sched({ price, amount, freq: f.freq, start: f.start }) : [];
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.items.create(f);
-    if (!res.ok) return setErr(res.error);
-    onClose();
-    toast("Installment plan created · schedule generated");
-    router.push(`/customers/${res.value}`);
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await api.items.create(f);
+      if (!res.ok) {
+        setErr(res.error);
+        return;
+      }
+      onClose();
+      toast("Installment plan created · schedule generated");
+      router.push(`/customers/${res.value}`);
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -85,10 +104,10 @@ export function ItemDialog({ customerId = "", code = "", lockCustomer, onClose }
         </Field>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3.5">
           <Field label="Price (Rs.)">
-            <TextInput inputMode="numeric" value={f.price} onChange={(e) => set("price", digits(e.target.value))} />
+            <TextInput inputMode="decimal" value={f.price} onChange={(e) => set("price", e.target.value)} />
           </Field>
           <Field label="Payment period (months)">
-            <TextInput inputMode="numeric" value={f.period} onChange={(e) => set("period", digits(e.target.value))} />
+            <TextInput inputMode="numeric" value={f.period} onChange={(e) => set("period", e.target.value)} />
           </Field>
           <Field label="Frequency">
             <SelectInput value={f.freq} onChange={(e) => set("freq", e.target.value as Freq)}>
@@ -97,7 +116,7 @@ export function ItemDialog({ customerId = "", code = "", lockCustomer, onClose }
             </SelectInput>
           </Field>
           <Field label="Amount per payment">
-            <TextInput inputMode="numeric" value={f.amount} onChange={(e) => set("amount", digits(e.target.value))} />
+            <TextInput inputMode="decimal" value={f.amount} onChange={(e) => set("amount", e.target.value)} />
           </Field>
           <Field label="Start date">
             <TextInput type="date" value={f.start} onChange={(e) => set("start", e.target.value)} />
@@ -141,7 +160,7 @@ export function ItemDialog({ customerId = "", code = "", lockCustomer, onClose }
         </div>
 
         <FormError error={err} />
-        <FormActions onCancel={onClose} submitLabel="Create plan" />
+        <FormActions onCancel={onClose} submitLabel="Create plan" disabled={submitting} />
       </form>
     </ModalFrame>
   );

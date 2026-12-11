@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Icon } from "@/components/icon";
 import { AREAS, BOUNDS, proj } from "@/lib/calc";
@@ -36,6 +36,8 @@ export function CustomerDialog({ onClose }: { onClose: () => void }) {
   const [f, setF] = useState<CustomerForm>({ name: "", nic: "", phone: "", address: "", city: "", riderId: riders[0]?.id ?? "", notes: "", photo: "", lat: null, lng: null });
   const [pinned, setPinned] = useState(false);
   const [err, setErr] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
   const set = <K extends keyof CustomerForm>(k: K, v: CustomerForm[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const onCity = (v: string) => {
@@ -54,11 +56,22 @@ export function CustomerDialog({ onClose }: { onClose: () => void }) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.customers.create(f);
-    if (!res.ok) return setErr(res.error);
-    onClose();
-    toast("Customer registered");
-    router.push(`/customers/${res.value}`);
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await api.customers.create(f);
+      if (!res.ok) {
+        setErr(res.error);
+        return;
+      }
+      onClose();
+      toast("Customer registered");
+      router.push(`/customers/${res.value}`);
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   const pin = f.lat != null && f.lng != null ? proj(f.lat, f.lng, BOUNDS) : null;
@@ -146,7 +159,7 @@ export function CustomerDialog({ onClose }: { onClose: () => void }) {
         </div>
 
         <FormError error={err} />
-        <FormActions onCancel={onClose} submitLabel="Register customer" />
+        <FormActions onCancel={onClose} submitLabel="Register customer" disabled={submitting} />
       </form>
     </ModalFrame>
   );
