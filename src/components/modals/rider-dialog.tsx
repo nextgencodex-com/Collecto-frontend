@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import type { Rider } from "@/lib/types";
 import { api } from "@/services/api";
@@ -13,14 +13,27 @@ export function RiderDialog({ rider, onClose }: { rider: Rider | null; onClose: 
       : { id: "", name: "", phone: "", area: "", username: "", password: "", active: true },
   );
   const [err, setErr] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
   const set = <K extends keyof RiderForm>(k: K, v: RiderForm[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.riders.save(f);
-    if (!res.ok) return setErr(res.error);
-    onClose();
-    toast(f.id ? "Rider updated" : "Rider account created");
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await api.riders.save(f);
+      if (!res.ok) {
+        setErr(res.error);
+        return;
+      }
+      onClose();
+      toast(f.id ? "Rider updated" : "Rider account created");
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -45,7 +58,7 @@ export function RiderDialog({ rider, onClose }: { rider: Rider | null; onClose: 
               value={f.password}
               onChange={(e) => set("password", e.target.value)}
               autoComplete="new-password"
-              placeholder="Leave blank to keep (edit)"
+              placeholder={f.id ? "Leave blank to keep (min 8 chars)" : "Minimum 8 characters"}
             />
           </Field>
         </div>
@@ -54,7 +67,7 @@ export function RiderDialog({ rider, onClose }: { rider: Rider | null; onClose: 
           Active — rider can sign in and collect
         </label>
         <FormError error={err} />
-        <FormActions onCancel={onClose} submitLabel="Save rider" />
+        <FormActions onCancel={onClose} submitLabel="Save rider" disabled={submitting} />
       </form>
     </ModalFrame>
   );

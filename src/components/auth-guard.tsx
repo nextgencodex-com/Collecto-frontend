@@ -12,13 +12,19 @@ export function AuthGuard({ role, children }: { role: Role; children: React.Reac
   const router = useRouter();
   const hydrated = useAppStore((s) => s.hydrated);
   const session = useAppStore((s) => s.session);
-  const allowed = hydrated && session?.role === role;
+  const riders = useAppStore((s) => s.data.riders);
+  const logout = useAppStore((s) => s.logout);
+  const activeRiderOk = session?.role !== "rider" || riders.some((r) => r.id === session.riderId && r.active);
+  const allowed = hydrated && session?.role === role && activeRiderOk;
 
   useEffect(() => {
     if (!hydrated) return;
     if (!session) router.replace("/login");
-    else if (session.role !== role) router.replace(homeFor(session.role));
-  }, [hydrated, session, role, router]);
+    else if (!activeRiderOk) {
+      logout();
+      router.replace("/login");
+    } else if (session.role !== role) router.replace(homeFor(session.role));
+  }, [hydrated, session, activeRiderOk, logout, role, router]);
 
   return allowed ? <>{children}</> : <BootScreen />;
 }

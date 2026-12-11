@@ -9,7 +9,7 @@ export function useRider() {
   const riderId = useAppStore((s) => s.session?.riderId);
   return useMemo(() => {
     const me = riderId ? D.rmap[riderId] : undefined;
-    if (!me) return null;
+    if (!me || !me.active) return null;
     const mine = D.custs.filter((c) => c.riderId === me.id);
     const tp = D.pays.filter((p) => p.date === TODAY && p.riderId === me.id);
     const expected = sum(mine.map((c) => c.expectedToday));

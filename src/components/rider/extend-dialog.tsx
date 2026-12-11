@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Field, FormError, ModalFrame } from "@/components/modals/frame";
 import { TODAY, addD, fds, fmt } from "@/lib/calc";
@@ -18,13 +18,26 @@ export function ExtendDialog({ c, onClose }: { c: CalcCustomer; onClose: () => v
   const [until, setUntil] = useState(addD(TODAY, 1));
   const [reason, setReason] = useState("");
   const [err, setErr] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.customers.extendPayment(c.id, until, reason);
-    if (!res.ok) return setErr(res.error);
-    onClose();
-    toast("Extension saved · owner notified");
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
+    try {
+      const res = await api.customers.extendPayment(c.id, until, reason);
+      if (!res.ok) {
+        setErr(res.error);
+        return;
+      }
+      onClose();
+      toast("Extension saved · owner notified");
+    } finally {
+      busyRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -89,10 +102,19 @@ export function ExtendDialog({ c, onClose }: { c: CalcCustomer; onClose: () => v
 
         <FormError error={err} />
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={onClose} className="h-12 rounded-[10px] border border-line-input bg-white text-[15px] font-semibold text-ink hover:bg-hover">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            className="h-12 rounded-[10px] border border-line-input bg-white text-[15px] font-semibold text-ink hover:bg-hover disabled:pointer-events-none disabled:opacity-50"
+          >
             Cancel
           </button>
-          <button type="submit" className="h-12 rounded-[10px] border-0 bg-brand text-[15px] font-semibold text-white hover:bg-brand-hover">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="h-12 rounded-[10px] border-0 bg-brand text-[15px] font-semibold text-white hover:bg-brand-hover disabled:pointer-events-none disabled:opacity-50"
+          >
             Save extension
           </button>
         </div>

@@ -1,38 +1,46 @@
 "use client";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { ModalFrame, digits } from "@/components/modals/frame";
+import { ModalFrame } from "@/components/modals/frame";
 import { StatusChip } from "@/components/ui-collecto/primitives";
-import { fmt, sum } from "@/lib/calc";
+import { fmt, roundMoney, sum } from "@/lib/calc";
 import { api } from "@/services/api";
 import { useRider } from "@/hooks/use-rider";
 
 type Sel = Record<string, { on: boolean; val: string }>;
+const validMoney = (v: string) => /^\d+(\.\d{1,2})?$/.test(v.trim());
 
 export default function RiderCollectPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const r = useRider();
-  const c = r?.D.cmap[id];
+  const c = r?.mine.find((x) => x.id === id);
   // pre-select every item with an amount due now
   const [sel, setSel] = useState<Sel>(() =>
     Object.fromEntries((c?.act ?? []).map((x) => [x.id, { on: x.dueNow > 0, val: x.dueNow > 0 ? String(x.dueNow) : "" }])),
   );
   const [err, setErr] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const busyRef = useRef(false);
   if (!r) return null;
-  if (!c) return <div className="p-5 text-center text-sm text-muted-ink">Customer not found.</div>;
+  if (!c) return <div className="p-5 text-center text-sm text-muted-ink">Customer not found or not assigned to your account.</div>;
 
-  const chosen = c.act.filter((x) => sel[x.id]?.on && +sel[x.id].val > 0);
-  const total = sum(c.act.map((x) => (sel[x.id]?.on ? +sel[x.id].val || 0 : 0)));
+  const parseAmt = (id: string) => {
+    const raw = (sel[id]?.val ?? "").trim();
+    return validMoney(raw) ? roundMoney(+raw) : 0;
+  };
+  const chosen = c.act.filter((x) => sel[x.id]?.on && parseAmt(x.id) > 0);
+  const total = roundMoney(sum(c.act.map((x) => (sel[x.id]?.on ? parseAmt(x.id) : 0))));
 
   const review = () => {
     const on = c.act.filter((x) => sel[x.id]?.on);
     if (!on.length) return setErr("Select at least one item to collect.");
     for (const x of on) {
-      const v = +sel[x.id].val;
-      if (!(v > 0)) return setErr(`Enter an amount for ${x.name}.`);
+      const raw = (sel[x.id]?.val ?? "").trim();
+      if (!validMoney(raw) || !(+raw > 0)) return setErr(`Enter a valid positive amount for ${x.name}.`);
+      const v = roundMoney(+raw);
       if (v > x.balance) return setErr(`Amount for ${x.name} is more than its balance (${fmt(x.balance)}).`);
     }
     setErr("");
@@ -40,10 +48,20 @@ export default function RiderCollectPage() {
   };
 
   const submit = async () => {
-    await api.payments.record(
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setSubmitting(true);
+    const res = await api.payments.record(
       c.id,
-      chosen.map((x) => ({ itemId: x.id, amount: +sel[x.id].val })),
+      chosen.map((x) => ({ itemId: x.id, amount: parseAmt(x.id) })),
     );
+    if (!res.ok) {
+      busyRef.current = false;
+      setSubmitting(false);
+      setConfirm(false);
+      setErr(res.error);
+      return;
+    }
     toast("Payment recorded · owner notified");
     router.replace("/rider/success");
   };
@@ -79,10 +97,10 @@ export default function RiderCollectPage() {
             <div className="flex h-[52px] items-center gap-2 rounded-[10px] border border-line-input bg-white px-3.5 focus-within:border-brand focus-within:shadow-[0_0_0_3px_rgba(124,92,250,.15)]">
               <span className="text-[15px] font-semibold text-muted-ink">Rs.</span>
               <input
-                inputMode="numeric"
+                inputMode="decimal"
                 aria-label={`Amount for ${x.name}`}
                 value={s.val}
-                onChange={(e) => setSel((z) => ({ ...z, [x.id]: { on: true, val: digits(e.target.value) } }))}
+                onChange={(e) => setSel((z) => ({ ...z, [x.id]: { on: true, val: e.target.value } }))}
                 placeholder="0"
                 className="num min-w-0 flex-1 border-0 bg-transparent text-xl font-bold text-ink !shadow-none outline-none"
               />
@@ -106,7 +124,7 @@ export default function RiderCollectPage() {
       <div className="text-center text-meta text-muted-ink">You will confirm the amount before it is submitted.</div>
 
       {confirm && (
-        <ModalFrame title="Confirm payment" onClose={() => setConfirm(false)}>
+        <ModalFrame title="Confirm payment" onClose={() => !submitting && setConfirm(false)}>
           <div className="text-sm text-body">
             Collecting from <strong className="text-ink">{c.name}</strong>
           </div>
@@ -116,7 +134,7 @@ export default function RiderCollectPage() {
                 <span className="text-body">
                   {x.code} · {x.name}
                 </span>
-                <span className="font-semibold whitespace-nowrap text-ink">{fmt(+sel[x.id].val)}</span>
+                <span className="font-semibold whitespace-nowrap text-ink">{fmt(parseAmt(x.id))}</span>
               </div>
             ))}
             <div className="flex items-center justify-between gap-3 p-3.5 text-base">
@@ -126,10 +144,18 @@ export default function RiderCollectPage() {
           </div>
           <div className="text-13 text-muted-ink">Completed payments cannot be deleted or edited by riders.</div>
           <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => setConfirm(false)} className="h-[52px] rounded-[10px] border border-line-input bg-white text-[15px] font-semibold text-ink hover:bg-hover">
+            <button
+              disabled={submitting}
+              onClick={() => setConfirm(false)}
+              className="h-[52px] rounded-[10px] border border-line-input bg-white text-[15px] font-semibold text-ink hover:bg-hover disabled:pointer-events-none disabled:opacity-50"
+            >
               Cancel
             </button>
-            <button onClick={submit} className="h-[52px] rounded-[10px] border-0 bg-success text-[15px] font-bold text-white hover:bg-[#166534]">
+            <button
+              disabled={submitting}
+              onClick={submit}
+              className="h-[52px] rounded-[10px] border-0 bg-success text-[15px] font-bold text-white hover:bg-[#166534] disabled:pointer-events-none disabled:opacity-50"
+            >
               Confirm &amp; submit
             </button>
           </div>

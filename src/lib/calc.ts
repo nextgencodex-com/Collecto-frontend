@@ -23,7 +23,16 @@ export const addM = (s: string, n: number) => {
   d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
   return iso(d);
 };
-export const fmt = (n: number | null | undefined) => "Rs. " + Math.round(n || 0).toLocaleString("en-US");
+export const roundMoney = (n: number | null | undefined) => Math.round((n || 0) * 100) / 100;
+export const fmt = (n: number | null | undefined) => {
+  const v = roundMoney(n);
+  return (
+    "Rs. " +
+    (Number.isInteger(v)
+      ? v.toLocaleString("en-US")
+      : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+  );
+};
 export const fd = (s: string | null | undefined) =>
   s ? pd(s).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 export const fds = (s: string) =>
